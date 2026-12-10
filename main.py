@@ -118,9 +118,9 @@ class Swipe(BoxLayout):
 
 class SaperApp(App):
     def build(self):
-        c.DEFAULT_CFG.setdefault("btn_skin", 0)
-        c.DEFAULT_CFG.setdefault("vol_music", 30)
-        c.DEFAULT_CFG.setdefault("vol_talk", 30)
+        c.CFG.setdefault("btn_skin", c.DEFAULT_CFG.setdefault("btn_skin", 0))
+        c.CFG.setdefault("vol_music", c.DEFAULT_CFG.setdefault("vol_music", 30))
+        c.CFG.setdefault("vol_talk", c.DEFAULT_CFG.setdefault("vol_talk", 30))
         c.load_data()
         c.sanitize()
         for key, value in list(c.SHOP):
