@@ -12,9 +12,18 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y zip unzip autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libtinfo5 cmake libffi-dev libssl-dev autopoint gettext
-          pip install buildozer cython==0.29.36 setuptools
+          pip install buildozer==1.5.0 cython==0.29.36 setuptools packaging
       - run: |
           sed -i 's/^\[app\]/[app]\np4a.branch = v2024.01.21/' buildozer.spec
-          yes | buildozer -v android debug
+          cat > /tmp/build.py <<'EOF'
+          import sys
+          import packaging.version as v
+          original = v.parse
+          v.parse = lambda s: original("0" if "rc" in str(s) else str(s))
+          from buildozer.scripts.client import main
+          sys.argv = ["buildozer", "-v", "android", "debug"]
+          main()
+          EOF
+          yes | python /tmp/build.py
       - uses: actions/upload-artifact@v4
         with: {name: saper-apk, path: bin/*.apk}
