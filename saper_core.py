@@ -34,7 +34,7 @@ except ImportError:
 
 os.system("")  # включает поддержку ANSI/truecolor-цветов в консоли Windows
 
-VERSION = "7.1"
+VERSION = "7.3"
 
 # ───────────────────────────── цвета и вывод ─────────────────────────────
 
@@ -1611,8 +1611,12 @@ class Game:
             problem = "Сначала сделайте первый ход"
         elif limit == 0:
             problem = "Подсказки здесь выключены"
-        elif limit != -1 and self.hints_used >= limit:
-            problem = "Подсказки закончились"
+        price = 0
+        if not problem and limit != -1 and self.hints_used >= limit:
+            n = self.hints_used - limit + 1
+            price = 100 if n == 1 else 200 * (n - 1)
+            if DATA["bj"]["bank"] < price:
+                problem = f"Нужно {price} фишек на подсказку"
         if problem:
             self.say(problem, "wrong")
             SND.play("deny")
@@ -1625,6 +1629,10 @@ class Game:
             return
         x, y = random.choice(pool)
         self.hints_used += 1
+        if price:
+            DATA["bj"]["bank"] -= price
+            save_data()
+            self.say(f"Подсказка куплена: −{price} фишек", "wrong")
         self.penalty += 10
         self.combo = 0
         self.cx, self.cy = x, y
@@ -3147,7 +3155,7 @@ def _chains(board, pos, side, king, taken, path, russian, out):
             out.append((path + (land,), taken + (mid,)))
 
 
-def ck_moves(board, side, russian=True):
+def ck_moves(board, side, russian=True, free=False):
     """Все разрешённые ходы: (путь, побитые). Бить обязательно."""
     captures = []
     for pos, p in enumerate(board):
@@ -3155,7 +3163,7 @@ def ck_moves(board, side, russian=True):
             board[pos] = "."
             _chains(board, pos, side, p.isupper(), (), (pos,), russian, captures)
             board[pos] = p
-    if captures:
+    if captures and not free:
         return captures
     quiet = []
     forward = -1 if side == "w" else 1
@@ -3174,7 +3182,7 @@ def ck_moves(board, side, russian=True):
                     break
                 n += 1
                 sq = _step(pos, d, n)
-    return quiet
+    return captures + quiet
 
 
 def ck_apply(board, move, russian=True):
@@ -3330,7 +3338,7 @@ class Checkers:
         self.winner = None          # 'w', 'b', 'draw'
         self.msg = ""
         self.last = ()
-        self.moves = ck_moves(self.board, "w", self.russian)
+        self.moves = ck_moves(self.board, "w", self.russian, True)
 
     def flipped(self):
         if self.two:
@@ -3403,7 +3411,7 @@ class Checkers:
         self.last = (path[0], path[-1])
         self.picked = []
         self.turn = "b" if self.turn == "w" else "w"
-        self.moves = ck_moves(self.board, self.turn, self.russian)
+        self.moves = ck_moves(self.board, self.turn, self.russian, True)
         key = ("".join(self.board), self.turn)
         self.seen[key] = self.seen.get(key, 0) + 1
         if not self.moves:
@@ -3421,7 +3429,7 @@ class Checkers:
             if self.two or self.turn == self.human:
                 break
         self.winner, self.picked = None, []
-        self.moves = ck_moves(self.board, self.turn, self.russian)
+        self.moves = ck_moves(self.board, self.turn, self.russian, True)
         SND.play("unflag")
 
     # ----- отрисовка -----

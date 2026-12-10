@@ -1,3 +1,7 @@
+import os
+from kivy.animation import Animation
+from kivy.core.image import Image as CoreImage
+from kivy.graphics import Color, Rectangle, RoundedRectangle
 # -*- coding: utf-8 -*-
 """Сенсорная версия. Логика игр — в saper_core.py (бывший minesweeper_v7_1.py)."""
 import os, sys, time, types, random, threading
@@ -45,10 +49,31 @@ def rgb(color):
 def ink(bg):
     return rgb((25, 25, 30) if sum(bg) > 420 else (245, 245, 245))
 
-def btn(text, action=None, bg=None, fg=None, size=16, **kw):
-    bg = bg or c.theme()["closed"][0]
-    b = Button(text=text, font_name=FONT, font_size=sp(size), background_normal="", background_down="",
-               background_color=rgb(bg), color=rgb(fg) if fg else ink(bg), halign="center", valign="middle", **kw)
+SKINS = [("синие",(24,130,215)),("зелёные",(35,150,85)),("красные",(190,55,60)),("фиолетовые",(125,70,190)),("золотые",(180,130,30))]
+
+class Pill(Button):
+    def __init__(self, base, radius=None, **kw):
+        super().__init__(background_normal="", background_down="", background_color=(0,0,0,0), bold=True, **kw)
+        self.base, self.radius = rgb(base)[:3], radius
+        self.bind(pos=self.paint, size=self.paint, state=self.paint)
+
+    def paint(self, *_):
+        k = 0.75 if self.state == "down" else 1
+        self.canvas.before.clear()
+        with self.canvas.before:
+            if self.radius is not None:
+                Color(*[v*k for v in self.base], 1)
+                RoundedRectangle(pos=self.pos, size=self.size, radius=[max(.1, dp(self.radius))])
+                return
+            for inset, mul in ((0, .45), (dp(3), .8), (dp(7), 1.1)):
+                Color(*[min(1, v*mul*k) for v in self.base], 1)
+                w, h = self.width-2*inset, self.height-2*inset
+                RoundedRectangle(pos=(self.x+inset, self.y+inset), size=(w, h), radius=[max(1, h/2)])
+
+def btn(text, action=None, bg=None, fg=None, size=16, radius=None, **kw):
+    base = bg or SKINS[c.CFG.get("btn_skin", 0) % len(SKINS)][1]
+    b = Pill(base, radius, text=text, font_name=FONT, font_size=sp(size), color=rgb(fg or (255,246,225)),
+             halign="center", valign="middle", **kw)
     b.bind(size=lambda w, s: setattr(w, "text_size", s))
     if action:
         b.bind(on_release=lambda *_: action())
@@ -72,7 +97,7 @@ class Cell(Button):
 
     def on_press(self):
         self.held = False
-        self.timer = Clock.schedule_once(self.long, 0.4)
+        self.timer = Clock.schedule_once(self.long, 0.5)
 
     def long(self, *_):
         self.held = True
@@ -93,6 +118,9 @@ class Swipe(BoxLayout):
 
 class SaperApp(App):
     def build(self):
+        c.DEFAULT_CFG.setdefault("btn_skin", 0)
+        c.DEFAULT_CFG.setdefault("vol_music", 30)
+        c.DEFAULT_CFG.setdefault("vol_talk", 30)
         c.load_data()
         c.sanitize()
         for key, value in list(c.SHOP):
@@ -102,10 +130,61 @@ class SaperApp(App):
             c.RANDOM_THEME[0] = c.rand_theme()
         self.root_box = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(6))
         self.tab, self.token = 0, 0
+        for name, art in (("menu","Main-Menu"),("levels","saper"),("mines","saper"),("blackjack","blackjack"),
+                          ("checkers","checkers"),("play_2048","2048"),("settings","settings")):
+            setattr(self, name, self.with_bg(getattr(self, name), art))
+        with self.root_box.canvas.before:
+            Color(.65, .65, .65, 1)
+            self.bg = Rectangle()
+        self.root_box.bind(pos=self.fit, size=self.fit)
+        self.loops = {}
+        for key, name in (("vol_music", "music.wav"), ("vol_talk", "talk.wav")):
+            snd = SoundLoader.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
+            if snd:
+                snd.loop = True
+                self.loops[key] = snd
+                snd.play()
+        self.apply_volume()
         Window.bind(on_keyboard=self.on_key)
         Clock.schedule_interval(self.tick, 0.3)
         self.menu()
         return self.root_box
+
+    def with_bg(self, fn, art):
+        def run(*a, **k):
+            self.art = art
+            self.fit()
+            return fn(*a, **k)
+        return run
+
+    def fit(self, *_):
+        if not hasattr(self, "art"):
+            return
+        t = CoreImage(os.path.join(os.path.dirname(os.path.abspath(__file__)), self.art + "_background.jpg")).texture
+        W, H = self.root_box.size
+        k = max(W / t.width, H / t.height)
+        u, v = W / (t.width * k), H / (t.height * k)
+        self.bg.texture, self.bg.pos, self.bg.size = t, self.root_box.pos, (W, H)
+        a, b = (1-u)/2, (1-v)/2
+        self.bg.tex_coords = (a, 1-b, 1-a, 1-b, 1-a, b, a, b)
+
+    def volume(self, key):
+        steps = (0, 10, 30, 50, 70, 100)
+        c.CFG[key] = steps[(steps.index(c.CFG[key]) + 1) % len(steps)] if c.CFG[key] in steps else 30
+        self.apply_volume()
+        self.menu()
+
+    def apply_volume(self):
+        for key, snd in self.loops.items():
+            snd.volume = c.CFG[key] / 100
+
+    def on_resume(self):
+        for snd in self.loops.values():
+            snd.play()
+
+    def skin(self):
+        c.CFG["btn_skin"] = (c.CFG["btn_skin"] + 1) % len(SKINS)
+        self.menu()
 
     # ── общее ──
     def page(self, title, back=None):
@@ -147,6 +226,8 @@ class SaperApp(App):
         return False
 
     def on_pause(self):
+        for snd in self.loops.values():
+            snd.stop()
         c.save_data()
         return True
 
@@ -159,19 +240,28 @@ class SaperApp(App):
         c.save_data()
         self.page("")
         T = c.theme()
+        ver = self.add(label(f"v{c.VERSION}", T["text"], 16, 24))
+        ver.halign, ver.opacity = "left", .5
+        ver.bind(size=lambda w, s: setattr(w, "text_size", s))
         self.add(label("ИГРЫ", T["accent"], 40, 64))
         self.add(label(c.header_line(), T["dim"], 13))
         self.add(row(*[btn(n, lambda i=i: self.menu(i), T["accent"] if i == self.tab else None)
-                       for i, n in enumerate(("Игры", "Ещё"))]))
+                       for i, n in enumerate(("Игры", "Награды"))]))
         if self.tab == 0:
-            entries = [("САПЁР", self.levels), ("БЛЭКДЖЕК", self.start_bj), ("ШАШКИ", self.start_ck), ("2048", self.start_2048)]
+            entries = [("САПЁР", self.levels), ("БЛЭКДЖЕК", self.start_bj), ("ШАШКИ", self.start_ck), ("2048", self.start_2048), ("Настройки", self.settings),
+                       (f"Цвет кнопок: {SKINS[c.CFG['btn_skin'] % len(SKINS)][0]}", self.skin),
+                       (f"Музыка: {c.CFG['vol_music']}%", lambda: self.volume("vol_music")),
+                       *([(f"Разговоры: {c.CFG['vol_talk']}%", lambda: self.volume("vol_talk"))]
+                         if "vol_talk" in self.loops else [])]
         else:
             ready = c.ready_rewards()
             entries = [("★ Квесты" + (f" ({ready})" if ready else ""), self.quests), ("♦ Магазин", self.shop),
-                       ("Колесо удачи", self.wheel), ("Достижения", self.achievements), ("Настройки", self.settings)]
+                       ("Колесо удачи", self.wheel), ("Достижения", self.achievements)]
         self.listing([self.item(n, a) for n, a in entries])
-        self.add(label("by UPOX & Claude", T["accent"], 16, 26))
-        self.add(label("walli_arik следил за процессом", T["dim"], 12, 22))
+        for text in ("by UPOX & Claude", "walli_arik следил за процессом"):
+            w = self.add(label(text, T["dim"], 10, 16))
+            w.halign, w.opacity = "right", .45
+            w.bind(size=lambda w, s: setattr(w, "text_size", s))
 
     # ── сапёр ──
     def levels(self):
@@ -326,6 +416,10 @@ class SaperApp(App):
         light, dark = c.CK_BOARDS[c.CFG["ck_board"]]
         pieces = c.CK_PIECES[c.CFG["ck_pieces"]]
         targets = {s for m in g.candidates() for s in m[0][len(g.picked):]} if g.picked else set()
+        hunters = set() if ai_turn or g.winner else {m[0][0] for m in g.moves if m[1]}
+        if hunters:
+            self.toast.text = "Можно побить! (оранжевые)"
+            c.NOTICE[0], c.NOTICE[1] = self.toast.text, time.time() + 4
         size = (Window.width - dp(16)) / 8
         grid = GridLayout(cols=8, size_hint=(None, None), size=(size * 8, size * 8))
 
@@ -347,9 +441,11 @@ class SaperApp(App):
                 bg = c.mix(bg, (255, 230, 60), 0.35)
             if sq in g.picked or sq in targets:
                 bg = c.mix(bg, (60, 230, 110), 0.6)
+            if sq in hunters and sq not in g.picked:
+                bg = c.mix(bg, (255, 140, 0), 0.6)
             color = pieces[0 if p.lower() == "w" else 1]
             text = "" if p == "." else "♛" if p.isupper() else "●"
-            grid.add_widget(btn(text, lambda s=sq: tap(s), bg, color, size=28))
+            grid.add_widget(btn(text, lambda s=sq: tap(s), bg, color, size=28, radius=0))
         self.add(grid)
         self.add(BoxLayout())
 
@@ -357,7 +453,7 @@ class SaperApp(App):
             g.undo()
             self.checkers()
 
-        self.add(row(btn("Отмена хода", undo), btn("Заново", self.start_ck)))
+        self.add(row(Label(), btn("Заново", self.start_ck), Label()))
         if ai_turn:
             token, board = self.token, g.board[:]
 
@@ -386,11 +482,20 @@ class SaperApp(App):
         self.add(label(f"Очки {g.score}   Рекорд {c.DATA['g2048'].get(str(g.n), 0)}"))
         area = Swipe(orientation="vertical")
         size = (Window.width - dp(16)) / g.n
-        grid = GridLayout(cols=g.n, size_hint=(None, None), size=(size * g.n, size * g.n), spacing=dp(4))
+        grid = GridLayout(cols=g.n, size_hint=(None, None), size=(size * g.n, size * g.n), spacing=dp(6), padding=dp(8))
+        with grid.canvas.before:
+            Color(.2, .2, .26, .95)
+            plate = RoundedRectangle(radius=[dp(18)])
+        grid.bind(pos=lambda w, p: setattr(plate, "pos", p), size=lambda w, s: setattr(plate, "size", s))
+        old, self.old2048 = getattr(self, "old2048", None), [v for line in g.grid for v in line]
         for line in g.grid:
             for v in line:
                 bg = c.TILE_SETS[c.CFG["g2_colors"]][min(11, v.bit_length() - 1) if v else 0]
-                grid.add_widget(btn(str(v or ""), bg=bg, size=24))
+                i, tile = len(grid.children), btn(str(v or ""), bg=bg, size=24, radius=12)
+                if old and v and len(old) == g.n * g.n and old[i] != v:
+                    tile.opacity = 0
+                    Animation(opacity=1, duration=.22).start(tile)
+                grid.add_widget(tile)
         area.add_widget(grid)
         area.add_widget(BoxLayout())
 

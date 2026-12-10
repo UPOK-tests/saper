@@ -3,8 +3,9 @@ title = Saper
 package.name = saper
 package.domain = org.upox
 source.dir = .
-source.include_exts = py
-version = 7.1
+source.include_exts = py,jpg,wav,png
+version = 7.3
+icon.filename = %(source.dir)s/icon.png
 requirements = python3,kivy==2.3.0
 orientation = portrait
 fullscreen = 0
